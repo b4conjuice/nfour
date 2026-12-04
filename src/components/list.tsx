@@ -12,20 +12,52 @@ import DragDropList from '@/components/drag-drop-list'
 const LIST_TYPES = ['reorder', 'select'] as const
 type ListType = (typeof LIST_TYPES)[number]
 
+const rowIsSelected = (selectedIndices: number[], index: number): boolean =>
+  selectedIndices.includes(index)
+
+const toggleSelection = (
+  selectedIndices: number[],
+  index: number
+): number[] => {
+  const newSelectedIndices = [...selectedIndices]
+  const selectedIndex = newSelectedIndices.indexOf(index)
+  if (selectedIndex === -1) {
+    newSelectedIndices.push(index)
+  } else {
+    newSelectedIndices.splice(selectedIndex, 1)
+  }
+  return newSelectedIndices
+}
+
 const partitionBySelection = (
   items: string[],
-  selectedItems: string[]
+  selectedIndices: number[]
 ): [selected: string[], notSelected: string[]] => {
   const selected: string[] = []
   const notSelected: string[] = []
-  for (const item of items) {
-    if (selectedItems.includes(item)) {
+  items.forEach((item, index) => {
+    if (selectedIndices.includes(index)) {
       selected.push(item)
     } else {
       notSelected.push(item)
     }
-  }
+  })
   return [selected, notSelected]
+}
+
+const moveSelection = (
+  items: string[],
+  selectedIndices: number[],
+  direction: 'start' | 'end'
+): { items: string[]; selectedIndices: number[] } => {
+  const [selected, notSelected] = partitionBySelection(items, selectedIndices)
+  return {
+    items:
+      direction === 'start'
+        ? [...selected, ...notSelected]
+        : [...notSelected, ...selected],
+    selectedIndices: [],
+  }
 }
 
 function ReorderList({
@@ -53,17 +85,17 @@ function ReorderList({
 
 function SelectList({
   items,
-  selectedItems,
-  setSelectedItems,
+  selectedIndices,
+  setSelectedIndices,
 }: {
   items: string[]
-  selectedItems: string[]
-  setSelectedItems: (items: string[]) => void
+  selectedIndices: number[]
+  setSelectedIndices: (indices: number[]) => void
 }) {
   return (
     <ul className='grow space-y-3 px-2'>
       {items.map((item, index) => {
-        const isSelected = selectedItems.includes(item)
+        const isSelected = rowIsSelected(selectedIndices, index)
         return (
           <li key={index}>
             <label
@@ -78,16 +110,7 @@ function SelectList({
               <input
                 type='checkbox'
                 onChange={() => {
-                  const newSelectedItems = [...selectedItems]
-                  const selectedIndex = newSelectedItems.findIndex(
-                    selectedItem => selectedItem === item
-                  )
-                  if (selectedIndex === -1) {
-                    newSelectedItems.push(item)
-                  } else {
-                    newSelectedItems.splice(selectedIndex, 1)
-                  }
-                  setSelectedItems(newSelectedItems)
+                  setSelectedIndices(toggleSelection(selectedIndices, index))
                 }}
                 checked={isSelected}
               />
@@ -107,16 +130,12 @@ export default function List({
   setItems: (items: string[]) => void
 }) {
   const [listType, setListType] = useState<ListType>('reorder')
-  const [selectedItems, setSelectedItems] = useState<string[]>([])
+  const [selectedIndices, setSelectedIndices] = useState<number[]>([])
 
   const moveSelected = (direction: 'start' | 'end') => {
-    const [selected, notSelected] = partitionBySelection(items, selectedItems)
-    const newItems =
-      direction === 'start'
-        ? [...selected, ...notSelected]
-        : [...notSelected, ...selected]
-    setItems(newItems)
-    setSelectedItems([])
+    const next = moveSelection(items, selectedIndices, direction)
+    setItems(next.items)
+    setSelectedIndices(next.selectedIndices)
   }
 
   return (
@@ -124,8 +143,8 @@ export default function List({
       {listType === 'select' ? (
         <SelectList
           items={items}
-          selectedItems={selectedItems}
-          setSelectedItems={setSelectedItems}
+          selectedIndices={selectedIndices}
+          setSelectedIndices={setSelectedIndices}
         />
       ) : (
         <ReorderList items={items} setItems={setItems} />
