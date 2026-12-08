@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getRouteApi, Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce, useLocalStorage } from '@uidotdev/usehooks'
 import { TagIcon } from '@heroicons/react/20/solid'
 import classNames from 'classnames'
@@ -23,7 +23,10 @@ export default function NoteList({ notes }: { notes: Note[] }) {
   const { mutateAsync: saveNote } = useMutation(
     trpc.notes.saveNote.mutationOptions({
       onSuccess: async () => {
-        await queryClient.invalidateQueries(trpc.notes.getAll.pathFilter())
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.notes.getAll.pathFilter()),
+          queryClient.invalidateQueries(trpc.notes.getTags.pathFilter()),
+        ])
       },
     })
   )
@@ -45,15 +48,8 @@ export default function NoteList({ notes }: { notes: Note[] }) {
     'nfour-selected-tags',
     []
   )
-  const allTags = [
-    ...new Set(
-      notes.reduce((currentAllTags: string[], note: Note) => {
-        const { tags } = note
-        const noteTags = [...tags]
-        return [...currentAllTags, ...noteTags]
-      }, selectedTags)
-    ),
-  ]
+  const { data: tagOptions } = useQuery(trpc.notes.getTags.queryOptions())
+  const allTags = [...new Set([...(tagOptions ?? []), ...selectedTags])]
 
   const taggedNotes = notes.filter(note =>
     selectedTags.length > 0

@@ -22,7 +22,7 @@ import TopNav from '@/components/top-nav'
 import Modal from '@/components/modal'
 import List from '@/components/list'
 import { EditTags } from '@/components/tags'
-import { useTRPC, useTRPCClient } from '@/integrations/trpc/react'
+import { useTRPC } from '@/integrations/trpc/react'
 import NavigateCommandPalette from '@/components/navigate-command-palette'
 import { editNoteUrl, markdownNoteUrl } from '@/lib/constants'
 import useTextarea from '@/lib/useTextarea'
@@ -86,7 +86,6 @@ function RouteComponent() {
   }, [])
   const { noteId } = Route.useParams()
   const trpc = useTRPC()
-  const trpcClient = useTRPCClient()
   const { data: note } = useQuery(
     trpc.notes.getById.queryOptions({
       id: Number(noteId),
@@ -100,16 +99,16 @@ function RouteComponent() {
             trpc.notes.getById.queryFilter({ id: Number(noteId) })
           ),
           queryClient.invalidateQueries(trpc.notes.getAll.pathFilter()),
+          queryClient.invalidateQueries(trpc.notes.getTags.pathFilter()),
         ])
       },
     })
   )
-  const { data: allNotes } = useQuery({
-    queryKey: [...trpc.notes.getAll.pathKey(), 'tags'],
-    queryFn: () => trpcClient.notes.getAll.query({}),
+  const { data: tagOptions } = useQuery({
+    ...trpc.notes.getTags.queryOptions(),
     enabled: isToolsView,
   })
-  const allTags = [...new Set((allNotes ?? []).flatMap(n => n.tags))]
+  const allTags = tagOptions ?? []
   const hasMarkdown = !!note?.markdown
 
   const textarea = useTextarea({ initialText: note?.text ?? '' })

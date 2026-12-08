@@ -1,5 +1,5 @@
 import { auth } from '@clerk/tanstack-react-start/server'
-import { and, eq, ilike, or } from 'drizzle-orm'
+import { and, eq, ilike, or, sql } from 'drizzle-orm'
 
 import { db } from '@/db'
 import type { NewNote, Note } from '@/lib/types'
@@ -20,12 +20,25 @@ export async function getNotes({
       eq(notes.author, user.userId),
       q
         ? or(ilike(notes.title, `%${q}%`), ilike(notes.body, `%${q}%`))
-        : undefined,
+        : undefined
     ),
     orderBy: (model, { desc }) => desc(model.updatedAt),
     limit: LIMIT,
     offset,
   })
+}
+
+export async function getTags() {
+  const user = await auth()
+
+  if (!user.userId) throw new Error('unauthorized')
+
+  const rows = await db
+    .selectDistinct({ tag: sql<string>`unnest(${notes.tags})`.as('tag') })
+    .from(notes)
+    .where(eq(notes.author, user.userId))
+
+  return rows.map(row => row.tag).sort((a, b) => a.localeCompare(b))
 }
 
 export async function getNote(id: number) {
