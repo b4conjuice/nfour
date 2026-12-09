@@ -34,11 +34,12 @@ export async function getTags() {
   if (!user.userId) throw new Error('unauthorized')
 
   const rows = await db
-    .selectDistinct({ tag: sql<string>`unnest(${notes.tags})`.as('tag') })
+    .selectDistinct({ tag: sql<string>`t.tag`.as('tag') })
     .from(notes)
+    .crossJoin(sql`unnest(${notes.tags}) as t(tag)`)
     .where(eq(notes.author, user.userId))
 
-  return rows.map(row => row.tag).sort((a, b) => a.localeCompare(b))
+  return rows.map(row => row.tag).sort((a, b) => a.localeCompare(b, 'en'))
 }
 
 export async function getNote(id: number) {

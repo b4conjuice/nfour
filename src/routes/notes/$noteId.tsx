@@ -107,6 +107,7 @@ function RouteComponent() {
   const { data: tagOptions } = useQuery({
     ...trpc.notes.getTags.queryOptions(),
     enabled: isToolsView,
+    staleTime: 60_000,
   })
   const allTags = tagOptions ?? []
   const hasMarkdown = !!note?.markdown

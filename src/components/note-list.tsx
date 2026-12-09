@@ -48,8 +48,17 @@ export default function NoteList({ notes }: { notes: Note[] }) {
     'nfour-selected-tags',
     []
   )
-  const { data: tagOptions } = useQuery(trpc.notes.getTags.queryOptions())
-  const allTags = [...new Set([...(tagOptions ?? []), ...selectedTags])]
+  const { data: tagOptions } = useQuery({
+    ...trpc.notes.getTags.queryOptions(),
+    staleTime: 60_000,
+  })
+  const allTags = [
+    ...new Set([
+      ...(tagOptions ?? []),
+      ...notes.flatMap(note => note.tags),
+      ...selectedTags,
+    ]),
+  ]
 
   const taggedNotes = notes.filter(note =>
     selectedTags.length > 0
