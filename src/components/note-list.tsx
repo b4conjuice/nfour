@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getRouteApi, Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce, useLocalStorage } from '@uidotdev/usehooks'
+import { useDebounce } from '@uidotdev/usehooks'
 import { TagIcon } from '@heroicons/react/20/solid'
 import classNames from 'classnames'
 
@@ -13,7 +13,15 @@ import type { Note } from '@/lib/types'
 
 const routeApi = getRouteApi('/')
 
-export default function NoteList({ notes }: { notes: Note[] }) {
+export default function NoteList({
+  notes,
+  selectedTags,
+  setSelectedTags,
+}: {
+  notes: Note[]
+  selectedTags: string[]
+  setSelectedTags: (tags: string[]) => void
+}) {
   const searchParams = routeApi.useSearch()
   const query = searchParams.q
   const navigate = routeApi.useNavigate()
@@ -44,10 +52,6 @@ export default function NoteList({ notes }: { notes: Note[] }) {
     })
   }, [debouncedSearch, navigate])
 
-  const [selectedTags, setSelectedTags] = useLocalStorage<string[]>(
-    'nfour-selected-tags',
-    []
-  )
   const { data: tagOptions } = useQuery({
     ...trpc.notes.getTags.queryOptions(),
     staleTime: 60_000,
@@ -59,12 +63,6 @@ export default function NoteList({ notes }: { notes: Note[] }) {
       ...selectedTags,
     ]),
   ]
-
-  const taggedNotes = notes.filter(note =>
-    selectedTags.length > 0
-      ? selectedTags.every(tag => note.tags.includes(tag))
-      : true
-  )
 
   const firstTagButtonRef = useRef<HTMLButtonElement | null>(null)
   return (
@@ -111,11 +109,11 @@ export default function NoteList({ notes }: { notes: Note[] }) {
           ))}
         </ul>
       )}
-      {taggedNotes.length === 0 && (search || selectedTags.length > 0) && (
+      {notes.length === 0 && (search || selectedTags.length > 0) && (
         <p>no results found</p>
       )}
       <ul className='divide-cb-dusty-blue divide-y'>
-        {taggedNotes.map(note => (
+        {notes.map(note => (
           <li key={note.id} className='group flex gap-2'>
             <Link
               to='/notes/$noteId'
