@@ -5,7 +5,7 @@ import type { TRPCRouterRecord } from '@trpc/server'
 
 import { publicProcedure } from '../init'
 
-import { getNote, getNotes, saveNote } from '@/db/notes'
+import { getNote, getNotes, getTags, saveNote } from '@/db/notes'
 import { transformNoteFields } from '@/lib/transforms/notes'
 import { NoteOptionsSchema } from '@/lib/types'
 
@@ -18,10 +18,17 @@ export const notesRouter = {
       return await getNote(noteId)
     }),
   getAll: publicProcedure
-    .input(z.object({ offset: z.number().optional(), q: z.string().optional() }).optional())
+    .input(
+      z
+        .object({ offset: z.number().optional(), q: z.string().optional() })
+        .optional()
+    )
     .query(async ({ input }) => {
       return await getNotes(input)
     }),
+  getTags: publicProcedure.query(async () => {
+    return await getTags()
+  }),
   saveNote: publicProcedure
     .input(
       z.object({
