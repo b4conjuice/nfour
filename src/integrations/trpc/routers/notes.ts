@@ -5,7 +5,7 @@ import type { TRPCRouterRecord } from '@trpc/server'
 
 import { publicProcedure } from '../init'
 
-import { getNote, getNotes, getTags, saveNote } from '@/db/notes'
+import { deleteNote, getNote, getNotes, getTags, saveNote } from '@/db/notes'
 import { transformNoteFields } from '@/lib/transforms/notes'
 import { NoteOptionsSchema } from '@/lib/types'
 
@@ -29,6 +29,20 @@ export const notesRouter = {
   getTags: publicProcedure.query(async () => {
     return await getTags()
   }),
+  deleteNote: publicProcedure
+    .input(z.object({ id: z.number() }))
+    .mutation(async ({ input }) => {
+      const user = await auth()
+
+      if (!user.userId) {
+        throw new TRPCError({
+          code: 'UNAUTHORIZED',
+          message: 'unauthorized - you must be signed in',
+        })
+      }
+
+      await deleteNote(input.id)
+    }),
   saveNote: publicProcedure
     .input(
       z.object({

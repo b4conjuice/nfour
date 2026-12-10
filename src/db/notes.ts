@@ -50,6 +50,16 @@ export async function getNote(id: number) {
   return note
 }
 
+export async function deleteNote(id: number) {
+  const user = await auth()
+
+  if (!user.userId) throw new Error('unauthorized')
+
+  await db
+    .delete(notes)
+    .where(and(eq(notes.id, id), eq(notes.author, user.userId)))
+}
+
 export async function saveNote(note: Note | NewNote) {
   const newNotes = await db
     .insert(notes)

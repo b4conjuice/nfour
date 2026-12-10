@@ -13,6 +13,7 @@ import {
   ListBulletIcon,
   PencilSquareIcon,
   ShareIcon,
+  TrashIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/react/20/solid'
 import { useCopyToClipboard } from '@uidotdev/usehooks'
@@ -104,6 +105,23 @@ function RouteComponent() {
       },
     })
   )
+  const { mutateAsync: deleteNote, isPending: isDeletingNote } = useMutation(
+    trpc.notes.deleteNote.mutationOptions({
+      onSuccess: async () => {
+        await Promise.all([
+          queryClient.invalidateQueries(trpc.notes.getAll.pathFilter()),
+          queryClient.invalidateQueries(trpc.notes.getTags.pathFilter()),
+        ])
+      },
+    })
+  )
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const deleteCurrentNote = async () => {
+    if (!note || isDeletingNote) return
+    await deleteNote({ id: note.id })
+    setShowDeleteConfirm(false)
+    navigate({ to: '/', search: { q: undefined } })
+  }
   const { data: tagOptions } = useQuery({
     ...trpc.notes.getTags.queryOptions(),
     enabled: isToolsView,
@@ -225,6 +243,14 @@ function RouteComponent() {
                 })
               }}
             />
+            <button
+              type='button'
+              className='flex w-full justify-center py-2 disabled:pointer-events-none disabled:opacity-25'
+              disabled={isDeletingNote}
+              onClick={() => setShowDeleteConfirm(true)}
+            >
+              <TrashIcon className='h-6 w-6 text-red-600' />
+            </button>
           </main>
         </>
       ) : (
@@ -354,6 +380,30 @@ function RouteComponent() {
           </button>
         </div>
       </Modal>
+      <Modal
+        title='delete note?'
+        isOpen={showDeleteConfirm}
+        setIsOpen={setShowDeleteConfirm}
+      >
+        <p>are you sure you want to delete this note? this cannot be undone.</p>
+        <div className='flex gap-4'>
+          <button
+            className='text-cb-yellow hover:text-cb-yellow/75'
+            type='button'
+            onClick={() => setShowDeleteConfirm(false)}
+          >
+            cancel
+          </button>
+          <button
+            className='text-cb-orange hover:text-cb-orange/75 disabled:pointer-events-none disabled:opacity-25'
+            type='button'
+            onClick={deleteCurrentNote}
+            disabled={isDeletingNote}
+          >
+            delete
+          </button>
+        </div>
+      </Modal>
       <NavigateCommandPalette
         commands={[
           ...(hasMarkdown
@@ -374,6 +424,13 @@ function RouteComponent() {
               setTab(tabOption)
             },
           })),
+          {
+            id: 'delete-note',
+            title: 'delete note',
+            action: () => {
+              setShowDeleteConfirm(true)
+            },
+          },
         ]}
       />
     </>
