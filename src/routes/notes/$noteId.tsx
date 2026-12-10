@@ -59,6 +59,24 @@ function NoteSkeleton() {
   )
 }
 
+function NoteNotFound() {
+  return (
+    <>
+      <TopNav title='note not found' />
+      <main className='flex grow flex-col items-center justify-center gap-4 p-4 text-center'>
+        <p>this note no longer exists. it may have been deleted.</p>
+        <Link
+          className='text-cb-yellow hover:text-cb-yellow/75'
+          to='/'
+          search={{ q: undefined }}
+        >
+          back to notes
+        </Link>
+      </main>
+    </>
+  )
+}
+
 function RouteComponent() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -87,7 +105,7 @@ function RouteComponent() {
   }, [])
   const { noteId } = Route.useParams()
   const trpc = useTRPC()
-  const { data: note } = useQuery(
+  const { data: note, isPending: isNotePending } = useQuery(
     trpc.notes.getById.queryOptions({
       id: Number(noteId),
     })
@@ -154,6 +172,9 @@ function RouteComponent() {
   const body = bodyParts.join('\n\n')
   const bodyItems =
     body === '' ? [] : body.split('\n').filter(item => item !== '')
+  if (!isNotePending && !note) {
+    return <NoteNotFound />
+  }
   return (
     <>
       <Show when='signed-out'>
