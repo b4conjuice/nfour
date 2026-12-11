@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { Show } from '@clerk/tanstack-react-start'
+import { Show, useUser } from '@clerk/tanstack-react-start'
 import {
   ArrowDownOnSquareIcon,
   ArrowTopRightOnSquareIcon,
@@ -59,12 +59,12 @@ function NoteSkeleton() {
   )
 }
 
-function NoteNotFound() {
+function NoteStatus({ title, message }: { title: string; message: string }) {
   return (
     <>
-      <TopNav title='note not found' />
+      <TopNav title={title} />
       <main className='flex grow flex-col items-center justify-center gap-4 p-4 text-center'>
-        <p>this note no longer exists. it may have been deleted.</p>
+        <p>{message}</p>
         <Link
           className='text-cb-yellow hover:text-cb-yellow/75'
           to='/'
@@ -105,7 +105,12 @@ function RouteComponent() {
   }, [])
   const { noteId } = Route.useParams()
   const trpc = useTRPC()
-  const { data: note, isPending: isNotePending } = useQuery(
+  const { isSignedIn } = useUser()
+  const {
+    data: note,
+    isPending: isNotePending,
+    isError: isNoteError,
+  } = useQuery(
     trpc.notes.getById.queryOptions({
       id: Number(noteId),
     })
@@ -123,22 +128,37 @@ function RouteComponent() {
       },
     })
   )
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const { mutateAsync: deleteNote, isPending: isDeletingNote } = useMutation(
     trpc.notes.deleteNote.mutationOptions({
       onSuccess: async () => {
+        queryClient.removeQueries(
+          trpc.notes.getById.queryFilter({ id: Number(noteId) })
+        )
         await Promise.all([
           queryClient.invalidateQueries(trpc.notes.getAll.pathFilter()),
           queryClient.invalidateQueries(trpc.notes.getTags.pathFilter()),
         ])
       },
+      onError: () => {
+        setDeleteError('could not delete this note. please try again.')
+      },
     })
   )
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const openDeleteConfirm = () => {
+    setDeleteError(null)
+    setShowDeleteConfirm(true)
+  }
   const deleteCurrentNote = async () => {
     if (!note || isDeletingNote) return
-    await deleteNote({ id: note.id })
-    setShowDeleteConfirm(false)
-    navigate({ to: '/', search: { q: undefined } })
+    try {
+      await deleteNote({ id: note.id })
+      setShowDeleteConfirm(false)
+      navigate({ to: '/', search: { q: undefined } })
+    } catch {
+      // error is surfaced via the mutation's onError handler
+    }
   }
   const { data: tagOptions } = useQuery({
     ...trpc.notes.getTags.queryOptions(),
@@ -172,16 +192,23 @@ function RouteComponent() {
   const body = bodyParts.join('\n\n')
   const bodyItems =
     body === '' ? [] : body.split('\n').filter(item => item !== '')
-  if (!isNotePending && !note) {
-    return <NoteNotFound />
-  }
   return (
     <>
       <Show when='signed-out'>
         <TopNav />
       </Show>
-      {note === undefined ? (
+      {isNotePending ? (
         <NoteSkeleton />
+      ) : isNoteError ? (
+        <NoteStatus
+          title='something went wrong'
+          message='could not load this note. please try again.'
+        />
+      ) : !note ? (
+        <NoteStatus
+          title='note not found'
+          message='this note no longer exists. it may have been deleted.'
+        />
       ) : isShareView ? (
         <main className='flex grow flex-col gap-2 p-2'>
           <button
@@ -264,14 +291,16 @@ function RouteComponent() {
                 })
               }}
             />
-            <button
-              type='button'
-              className='flex w-full justify-center py-2 disabled:pointer-events-none disabled:opacity-25'
-              disabled={isDeletingNote}
-              onClick={() => setShowDeleteConfirm(true)}
-            >
-              <TrashIcon className='h-6 w-6 text-red-600' />
-            </button>
+            <Show when='signed-in'>
+              <button
+                type='button'
+                title='delete note'
+                className='flex w-full justify-center py-2'
+                onClick={openDeleteConfirm}
+              >
+                <TrashIcon className='h-6 w-6 text-red-600' />
+              </button>
+            </Show>
           </main>
         </>
       ) : (
@@ -294,6 +323,7 @@ function RouteComponent() {
             <Link
               className='text-cb-yellow hover:text-cb-yellow/75 disabled:pointer-events-none disabled:opacity-25'
               to='/'
+              search={{ q: undefined }}
             >
               <Bars2Icon className='h-6 w-6' />
             </Link>
@@ -394,7 +424,7 @@ function RouteComponent() {
             type='button'
             onClick={() => {
               setShowDiscardConfirm(false)
-              navigate({ to: '/' })
+              navigate({ to: '/', search: { q: undefined } })
             }}
           >
             discard & go back
@@ -407,6 +437,7 @@ function RouteComponent() {
         setIsOpen={setShowDeleteConfirm}
       >
         <p>are you sure you want to delete this note? this cannot be undone.</p>
+        {deleteError && <p className='text-cb-orange'>{deleteError}</p>}
         <div className='flex gap-4'>
           <button
             className='text-cb-yellow hover:text-cb-yellow/75'
@@ -445,13 +476,17 @@ function RouteComponent() {
               setTab(tabOption)
             },
           })),
-          {
-            id: 'delete-note',
-            title: 'delete note',
-            action: () => {
-              setShowDeleteConfirm(true)
-            },
-          },
+          ...(isSignedIn
+            ? [
+                {
+                  id: 'delete-note',
+                  title: 'delete note',
+                  action: () => {
+                    openDeleteConfirm()
+                  },
+                },
+              ]
+            : []),
         ]}
       />
     </>

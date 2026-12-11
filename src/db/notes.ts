@@ -47,7 +47,7 @@ export async function getNote(id: number) {
     where: (model, { eq }) => and(eq(model.id, id)),
   })
 
-  return note
+  return note ?? null
 }
 
 export async function deleteNote(id: number) {
@@ -55,9 +55,12 @@ export async function deleteNote(id: number) {
 
   if (!user.userId) throw new Error('unauthorized')
 
-  await db
+  const deleted = await db
     .delete(notes)
     .where(and(eq(notes.id, id), eq(notes.author, user.userId)))
+    .returning({ id: notes.id })
+
+  return deleted.length > 0
 }
 
 export async function saveNote(note: Note | NewNote) {

@@ -41,7 +41,14 @@ export const notesRouter = {
         })
       }
 
-      await deleteNote(input.id)
+      const deleted = await deleteNote(input.id)
+
+      if (!deleted) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'note not found',
+        })
+      }
     }),
   saveNote: publicProcedure
     .input(
