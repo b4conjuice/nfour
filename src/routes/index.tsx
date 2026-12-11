@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { useLocalStorage } from '@uidotdev/usehooks'
 import { Show } from '@clerk/tanstack-react-start'
 import {
   ArrowPathIcon,
@@ -28,10 +29,19 @@ function Home() {
   const trpcClient = useTRPCClient()
   const { q } = Route.useSearch()
 
+  const [selectedTags, setSelectedTags] = useLocalStorage<string[]>(
+    'nfour-selected-tags',
+    []
+  )
+
   const query = useInfiniteQuery({
-    queryKey: trpc.notes.getAll.queryKey({ q }),
+    queryKey: trpc.notes.getAll.queryKey({ q, tags: selectedTags }),
     queryFn: ({ pageParam }) =>
-      trpcClient.notes.getAll.query({ offset: pageParam, q }),
+      trpcClient.notes.getAll.query({
+        offset: pageParam,
+        q,
+        tags: selectedTags,
+      }),
     initialPageParam: 0,
     getNextPageParam: (lastPage, _allPages, lastPageParam) => {
       if (lastPage.length < PAGE_SIZE) return undefined
@@ -54,7 +64,11 @@ function Home() {
             <NoteListSkeleton />
           ) : (
             <>
-              <NoteList notes={notes} />
+              <NoteList
+                notes={notes}
+                selectedTags={selectedTags}
+                setSelectedTags={setSelectedTags}
+              />
               {query.hasNextPage && (
                 <button
                   onClick={() => {

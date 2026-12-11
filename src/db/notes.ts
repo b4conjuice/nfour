@@ -1,5 +1,5 @@
 import { auth } from '@clerk/tanstack-react-start/server'
-import { and, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, arrayContains, eq, ilike, or, sql } from 'drizzle-orm'
 
 import { db } from '@/db'
 import type { NewNote, Note } from '@/lib/types'
@@ -10,7 +10,8 @@ const LIMIT = 100
 export async function getNotes({
   offset,
   q,
-}: { offset?: number; q?: string } = {}) {
+  tags,
+}: { offset?: number; q?: string; tags?: string[] } = {}) {
   const user = await auth()
 
   if (!user.userId) throw new Error('unauthorized')
@@ -20,7 +21,8 @@ export async function getNotes({
       eq(notes.author, user.userId),
       q
         ? or(ilike(notes.title, `%${q}%`), ilike(notes.body, `%${q}%`))
-        : undefined
+        : undefined,
+      tags && tags.length > 0 ? arrayContains(notes.tags, tags) : undefined
     ),
     orderBy: (model, { desc }) => desc(model.updatedAt),
     limit: LIMIT,
