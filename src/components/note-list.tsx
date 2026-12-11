@@ -58,9 +58,9 @@ export default function NoteList({
   })
   const allTags = [
     ...new Set([
+      ...selectedTags,
       ...(tagOptions ?? []),
       ...notes.flatMap(note => note.tags),
-      ...selectedTags,
     ]),
   ]
 
