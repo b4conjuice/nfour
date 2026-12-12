@@ -32,7 +32,7 @@ export async function getNotes({
         : undefined,
       tags && tags.length > 0 ? arrayContains(notes.tags, tags) : undefined
     ),
-    orderBy: (model, { desc }) => desc(model.updatedAt),
+    orderBy: (model, { desc }) => [desc(model.updatedAt), desc(model.id)],
     limit: LIMIT,
     offset,
   })
