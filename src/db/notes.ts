@@ -1,5 +1,13 @@
 import { auth } from '@clerk/tanstack-react-start/server'
-import { and, arrayContains, eq, ilike, or, sql } from 'drizzle-orm'
+import {
+  and,
+  arrayContains,
+  desc as orderByDesc,
+  eq,
+  ilike,
+  or,
+  sql,
+} from 'drizzle-orm'
 
 import { db } from '@/db'
 import type { NewNote, Note } from '@/lib/types'
@@ -24,7 +32,7 @@ export async function getNotes({
         : undefined,
       tags && tags.length > 0 ? arrayContains(notes.tags, tags) : undefined
     ),
-    orderBy: (model, { desc }) => desc(model.updatedAt),
+    orderBy: (model, { desc }) => [desc(model.updatedAt), desc(model.id)],
     limit: LIMIT,
     offset,
   })
@@ -36,12 +44,13 @@ export async function getTags() {
   if (!user.userId) throw new Error('unauthorized')
 
   const rows = await db
-    .selectDistinct({ tag: sql<string>`t.tag`.as('tag') })
+    .select({ tag: sql<string>`t.tag`.as('tag') })
     .from(notes)
-    .crossJoin(sql`unnest(${notes.tags}) as t(tag)`)
+    .crossJoin(sql`unnest(${notes.tags}) WITH ORDINALITY as t(tag, ord)`)
     .where(eq(notes.author, user.userId))
+    .orderBy(orderByDesc(notes.updatedAt), orderByDesc(notes.id), sql`t.ord`)
 
-  return rows.map(row => row.tag).sort((a, b) => a.localeCompare(b, 'en'))
+  return [...new Set(rows.map(row => row.tag))]
 }
 
 export async function getNote(id: number) {
