@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { Show, useUser } from '@clerk/tanstack-react-start'
+import { Show, useClerk, useUser } from '@clerk/tanstack-react-start'
 import {
   ArrowDownOnSquareIcon,
   ArrowTopRightOnSquareIcon,
@@ -105,6 +105,7 @@ function RouteComponent() {
   }, [])
   const { noteId } = Route.useParams()
   const trpc = useTRPC()
+  const clerk = useClerk()
   const { isSignedIn } = useUser()
   const {
     data: note,
@@ -486,7 +487,15 @@ function RouteComponent() {
                   },
                 },
               ]
-            : []),
+            : [
+                {
+                  id: 'login',
+                  title: 'login',
+                  action: () => {
+                    clerk.openSignIn()
+                  },
+                },
+              ]),
         ]}
       />
     </>
