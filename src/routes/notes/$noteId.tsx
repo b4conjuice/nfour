@@ -106,7 +106,7 @@ function RouteComponent() {
   const { noteId } = Route.useParams()
   const trpc = useTRPC()
   const clerk = useClerk()
-  const { isSignedIn } = useUser()
+  const { isLoaded, isSignedIn } = useUser()
   const {
     data: note,
     isPending: isNotePending,
@@ -487,15 +487,17 @@ function RouteComponent() {
                   },
                 },
               ]
-            : [
-                {
-                  id: 'login',
-                  title: 'login',
-                  action: () => {
-                    clerk.openSignIn()
+            : isLoaded
+              ? [
+                  {
+                    id: 'login',
+                    title: 'login',
+                    action: () => {
+                      clerk.openSignIn()
+                    },
                   },
-                },
-              ]),
+                ]
+              : []),
         ]}
       />
     </>
