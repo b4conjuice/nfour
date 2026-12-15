@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useLocalStorage } from '@uidotdev/usehooks'
-import { Show } from '@clerk/tanstack-react-start'
+import { Show, useClerk } from '@clerk/tanstack-react-start'
 import {
   ArrowPathIcon,
   ChevronDownIcon,
@@ -12,6 +12,7 @@ import TopNav from '@/components/top-nav'
 import { useTRPC, useTRPCClient } from '@/integrations/trpc/react'
 import NoteList from '@/components/note-list'
 import NoteListSkeleton from '@/components/note-list-skeleton'
+import NavigateCommandPalette from '@/components/navigate-command-palette'
 
 const PAGE_SIZE = 100
 
@@ -27,6 +28,7 @@ export const Route = createFileRoute('/')({
 function Home() {
   const trpc = useTRPC()
   const trpcClient = useTRPCClient()
+  const clerk = useClerk()
   const { q } = Route.useSearch()
 
   const [selectedTags, setSelectedTags] = useLocalStorage<string[]>(
@@ -58,6 +60,17 @@ function Home() {
       <main className='flex grow flex-col gap-4 px-4'>
         <Show when='signed-out'>
           <p>login to see your notes</p>
+          <NavigateCommandPalette
+            commands={[
+              {
+                id: 'login',
+                title: 'login',
+                action: () => {
+                  clerk.openSignIn()
+                },
+              },
+            ]}
+          />
         </Show>
         <Show when='signed-in'>
           {query.data === undefined ? (
