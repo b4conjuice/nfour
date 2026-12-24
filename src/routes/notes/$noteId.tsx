@@ -171,6 +171,27 @@ function RouteComponent() {
 
   const textarea = useTextarea({ initialText: note?.text ?? '' })
   const { text } = textarea
+  const copyNoteContent = async () => {
+    await copyToClipboard(text)
+    setCopied('text')
+  }
+  const [hasTextareaScroll, setHasTextareaScroll] = useState(false)
+  useEffect(() => {
+    const el = textarea.textAreaRef.current
+    if (!el || isSignedIn) {
+      setHasTextareaScroll(false)
+      return
+    }
+    const update = () => setHasTextareaScroll(el.scrollHeight > el.clientHeight)
+    update()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update)
+      return () => window.removeEventListener('resize', update)
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [textarea.textAreaRef, isSignedIn, text, isDefaultView, isNotePending])
   const hasChanges = text !== (note?.text ?? '')
   useBeforeUnload(hasChanges)
   const canSave = !(!hasChanges || text === '')
@@ -216,10 +237,7 @@ function RouteComponent() {
             type='button'
             title='copy note'
             className='bg-cb-blue hover:bg-cb-off-blue relative w-full overflow-x-auto rounded-lg p-4 text-left'
-            onClick={async () => {
-              await copyToClipboard(text)
-              setCopied('text')
-            }}
+            onClick={copyNoteContent}
           >
             <pre className='font-mono text-sm whitespace-pre'>
               <code>{text}</code>
@@ -305,104 +323,140 @@ function RouteComponent() {
           </main>
         </>
       ) : (
-        <Textarea {...textarea} hasChanges={hasChanges} />
+        <main className='relative flex grow flex-col'>
+          <Show when='signed-out'>
+            <button
+              type='button'
+              title='copy note content'
+              className={classNames(
+                'text-cb-yellow hover:text-cb-yellow/75 bg-cobalt absolute top-2 z-10 flex items-center gap-1 rounded px-2 py-1 text-xs',
+                hasTextareaScroll ? 'right-4' : 'right-2'
+              )}
+              onClick={copyNoteContent}
+            >
+              {copied === 'text' ? (
+                <>
+                  <CheckIcon className='h-4 w-4' /> copied
+                </>
+              ) : (
+                <>
+                  <DocumentDuplicateIcon className='h-4 w-4' /> copy
+                </>
+              )}
+            </button>
+          </Show>
+          <Textarea
+            {...textarea}
+            hasChanges={hasChanges}
+            textareaProps={{
+              readOnly: !isSignedIn,
+              onClick: isSignedIn
+                ? undefined
+                : () => {
+                    void copyNoteContent()
+                  },
+            }}
+          />
+        </main>
       )}
       {/* <div className='flex grow flex-col p-4'>
         <pre className='whitespace-pre-wrap'>{note?.text}</pre>
       </div> */}
-      <footer className='bg-cb-dusty-blue sticky bottom-0 flex items-center justify-between px-2 pt-2 pb-6'>
-        <div className='flex space-x-6'>
-          {hasChanges ? (
-            <button
-              className='text-cb-yellow hover:text-cb-yellow/75'
-              type='button'
-              onClick={() => setShowDiscardConfirm(true)}
-            >
-              <Bars2Icon className='h-6 w-6' />
-            </button>
-          ) : (
-            <Link
-              className='text-cb-yellow hover:text-cb-yellow/75 disabled:pointer-events-none disabled:opacity-25'
-              to='/'
-              search={{ q: undefined }}
-            >
-              <Bars2Icon className='h-6 w-6' />
-            </Link>
-          )}
-        </div>
-        <div className='flex space-x-6'>
-          <a
-            href={markdownNoteUrl(noteId)}
-            className={classNames(
-              'text-cb-yellow hover:text-cb-yellow/75',
-              !hasMarkdown ? 'pointer-events-none opacity-25' : ''
+      <Show when='signed-in'>
+        <footer className='bg-cb-dusty-blue sticky bottom-0 flex items-center justify-between px-2 pt-2 pb-6'>
+          <div className='flex space-x-6'>
+            {hasChanges ? (
+              <button
+                className='text-cb-yellow hover:text-cb-yellow/75'
+                type='button'
+                onClick={() => setShowDiscardConfirm(true)}
+              >
+                <Bars2Icon className='h-6 w-6' />
+              </button>
+            ) : (
+              <Link
+                className='text-cb-yellow hover:text-cb-yellow/75 disabled:pointer-events-none disabled:opacity-25'
+                to='/'
+                search={{ q: undefined }}
+              >
+                <Bars2Icon className='h-6 w-6' />
+              </Link>
             )}
-            target='_blank'
-          >
-            <DocumentTextIcon className='h-6 w-6' />
-          </a>
-          <a
-            href={editNoteUrl(noteId)}
-            className='text-cb-yellow hover:text-cb-yellow/75'
-            target='_blank'
-          >
-            <ArrowTopRightOnSquareIcon className='h-6 w-6' />
-          </a>
-          <button
-            className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
-            type='button'
-            onClick={() => {
-              setTab('share')
-            }}
-            disabled={isShareView}
-          >
-            <ShareIcon className='h-6 w-6' />
-          </button>
-          <button
-            className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
-            type='button'
-            onClick={() => {
-              setTab('list')
-            }}
-            disabled={isListView}
-          >
-            <ListBulletIcon className='h-6 w-6' />
-          </button>
-          <button
-            className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
-            type='button'
-            onClick={() => {
-              setTab('tools')
-            }}
-            disabled={isToolsView}
-          >
-            <WrenchScrewdriverIcon className='h-6 w-6' />
-          </button>
-          <button
-            className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
-            type='button'
-            onClick={() => {
-              setTab('default')
-            }}
-            disabled={isDefaultView}
-          >
-            <PencilSquareIcon className='h-6 w-6' />
-          </button>
-          <Show when='signed-in'>
-            <button
+          </div>
+          <div className='flex space-x-6'>
+            <a
+              href={markdownNoteUrl(noteId)}
               className={classNames(
-                'hover:text-cb-yellow/75 disabled:pointer-events-none disabled:opacity-25',
-                canSave ? 'text-cb-orange' : 'text-cb-yellow'
+                'text-cb-yellow hover:text-cb-yellow/75',
+                !hasMarkdown ? 'pointer-events-none opacity-25' : ''
               )}
-              type='button'
-              onClick={save}
-              disabled={!note || !canSave || isSavingNote}
+              target='_blank'
             >
-              <ArrowDownOnSquareIcon className='h-6 w-6' />
+              <DocumentTextIcon className='h-6 w-6' />
+            </a>
+            <a
+              href={editNoteUrl(noteId)}
+              className='text-cb-yellow hover:text-cb-yellow/75'
+              target='_blank'
+            >
+              <ArrowTopRightOnSquareIcon className='h-6 w-6' />
+            </a>
+            <button
+              className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
+              type='button'
+              onClick={() => {
+                setTab('share')
+              }}
+              disabled={isShareView}
+            >
+              <ShareIcon className='h-6 w-6' />
             </button>
-          </Show>
-        </div>
-      </footer>
+            <button
+              className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
+              type='button'
+              onClick={() => {
+                setTab('list')
+              }}
+              disabled={isListView}
+            >
+              <ListBulletIcon className='h-6 w-6' />
+            </button>
+            <button
+              className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
+              type='button'
+              onClick={() => {
+                setTab('tools')
+              }}
+              disabled={isToolsView}
+            >
+              <WrenchScrewdriverIcon className='h-6 w-6' />
+            </button>
+            <button
+              className='text-cb-yellow hover:text-cb-yellow/75 disabled:text-cb-light-blue disabled:pointer-events-none'
+              type='button'
+              onClick={() => {
+                setTab('default')
+              }}
+              disabled={isDefaultView}
+            >
+              <PencilSquareIcon className='h-6 w-6' />
+            </button>
+            <Show when='signed-in'>
+              <button
+                className={classNames(
+                  'hover:text-cb-yellow/75 disabled:pointer-events-none disabled:opacity-25',
+                  canSave ? 'text-cb-orange' : 'text-cb-yellow'
+                )}
+                type='button'
+                onClick={save}
+                disabled={!note || !canSave || isSavingNote}
+              >
+                <ArrowDownOnSquareIcon className='h-6 w-6' />
+              </button>
+            </Show>
+          </div>
+        </footer>
+      </Show>
       <Modal
         title='unsaved changes'
         isOpen={showDiscardConfirm}
