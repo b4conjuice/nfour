@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useBlocker } from '@tanstack/react-router'
@@ -17,6 +17,12 @@ import Modal from '@/components/modal'
 import QuestList from '@/components/quest-list'
 import { useTRPC } from '@/integrations/trpc/react'
 import { isQuestNote, parseQuestNote } from '@/lib/quests'
+import {
+  createNoteSyncSourceId,
+  publishNoteUpdate,
+  subscribeNoteUpdates,
+} from '@/lib/noteSync'
+import type { NoteSyncMessage } from '@/lib/noteSync'
 import useBeforeUnload from '@/lib/useBeforeUnload'
 import useQuestSave, { flushWithTimeout } from '@/lib/useQuestSave'
 import type { Note } from '@/lib/types'
@@ -106,6 +112,10 @@ function QuestNoteEditor({
   const queryClient = useQueryClient()
   const [isReloading, setIsReloading] = useState(false)
   const [isResolvingNavigation, setIsResolvingNavigation] = useState(false)
+  const [reloadError, setReloadError] = useState<string | null>(null)
+  const [remoteUpdate, setRemoteUpdate] = useState<NoteSyncMessage | null>(null)
+  const syncSourceIdRef = useRef(createNoteSyncSourceId())
+  const versionRef = useRef<Date | null>(note.updatedAt)
 
   const { mutateAsync: saveNoteText } = useMutation(
     trpc.notes.saveNoteText.mutationOptions()
@@ -124,12 +134,27 @@ function QuestNoteEditor({
   } = useQuestSave({
     initialText: note.text,
     save: async nextText => {
-      const updated = await saveNoteText({ id: note.id, text: nextText })
+      return await saveNoteText({
+        id: note.id,
+        text: nextText,
+        expectedUpdatedAt: versionRef.current,
+      })
+    },
+    onConfirmed: updated => {
+      versionRef.current = updated.updatedAt
+      setRemoteUpdate(null)
       queryClient.setQueryData(
         trpc.notes.getById.queryKey({ id: note.id }),
         updated
       )
-      return updated
+      if (updated.updatedAt) {
+        publishNoteUpdate({
+          sourceId: syncSourceIdRef.current,
+          noteId: note.id,
+          text: updated.text,
+          updatedAt: updated.updatedAt,
+        })
+      }
     },
     onIdle: () => {
       void Promise.all([
@@ -143,6 +168,38 @@ function QuestNoteEditor({
 
   const stateRef = useRef({ hasPending, status })
   stateRef.current = { hasPending, status }
+  const textRef = useRef(text)
+  textRef.current = text
+  const reconcileRef = useRef(reconcile)
+  reconcileRef.current = reconcile
+
+  useEffect(() => {
+    return subscribeNoteUpdates(message => {
+      if (message.noteId !== note.id) return
+      if (message.sourceId === syncSourceIdRef.current) return
+      const current = stateRef.current
+      if (current.hasPending || current.status !== 'idle') {
+        setRemoteUpdate(message)
+        return
+      }
+      if (message.text === textRef.current) return
+      versionRef.current = message.updatedAt
+      queryClient.setQueryData(
+        trpc.notes.getById.queryKey({ id: note.id }),
+        old =>
+          old
+            ? {
+                ...old,
+                text: message.text,
+                updatedAt: message.updatedAt,
+              }
+            : old
+      )
+      reconcileRef.current(message.text)
+      setRemoteUpdate(null)
+      void queryClient.invalidateQueries(trpc.notes.getAll.pathFilter())
+    })
+  }, [note.id, queryClient, trpc.notes])
 
   useBeforeUnload(hasPending)
 
@@ -150,28 +207,36 @@ function QuestNoteEditor({
     shouldBlockFn: async () => {
       const current = stateRef.current
       if (!current.hasPending || current.status === 'missing') return false
-      if (current.status === 'error') return true
+      if (current.status === 'error' || current.status === 'conflict') {
+        return true
+      }
       const result = await flushWithTimeout(flush)
       return result !== 'saved'
     },
     withResolver: true,
   })
 
-  const reloadFromServer = async () => {
-    if (isReloading) return false
+  const reloadFromServer = async (): Promise<'ok' | 'missing' | 'error'> => {
+    if (isReloading) return 'error'
     setIsReloading(true)
+    setReloadError(null)
     try {
       const updated = await queryClient.fetchQuery(
         trpc.notes.getById.queryOptions({ id: note.id })
       )
       if (!updated) {
         markMissing()
-        return false
+        return 'missing'
       }
+      versionRef.current = updated.updatedAt
       reconcile(updated.text)
-      return true
+      setRemoteUpdate(null)
+      return 'ok'
     } catch {
-      return false
+      setReloadError(
+        'could not reload the latest version. check your connection and try again.'
+      )
+      return 'error'
     } finally {
       setIsReloading(false)
     }
@@ -203,8 +268,8 @@ function QuestNoteEditor({
     if (blocker.status !== 'blocked') return
     setIsResolvingNavigation(true)
     try {
-      const ok = await reloadFromServer()
-      if (ok) blocker.proceed()
+      const result = await reloadFromServer()
+      if (result !== 'error') blocker.proceed()
     } finally {
       setIsResolvingNavigation(false)
     }
@@ -219,6 +284,8 @@ function QuestNoteEditor({
   const { items } = parseQuestNote(text)
   const isMissing = status === 'missing'
   const isError = status === 'error'
+  const isConflict = status === 'conflict'
+  const hasSaveProblem = isError || isConflict
   const isSaving = status === 'saving'
   const isEmpty = items.length === 0
   const blockerOpen = blocker.status === 'blocked'
@@ -244,6 +311,11 @@ function QuestNoteEditor({
             className='border-cb-orange mx-2 space-y-2 rounded-lg border p-3 text-sm'
           >
             <p>could not save your quest changes.</p>
+            {reloadError && (
+              <p role='alert' className='text-cb-orange'>
+                {reloadError}
+              </p>
+            )}
             <div className='flex flex-wrap gap-3'>
               <button
                 type='button'
@@ -265,6 +337,50 @@ function QuestNoteEditor({
                 reload from server
               </button>
             </div>
+          </div>
+        )}
+        {isConflict && (
+          <div
+            role='alert'
+            className='border-cb-orange mx-2 space-y-2 rounded-lg border p-3 text-sm'
+          >
+            <p>
+              this quest changed in another tab or device. reload to get the
+              latest version before saving.
+            </p>
+            {reloadError && (
+              <p role='alert' className='text-cb-orange'>
+                {reloadError}
+              </p>
+            )}
+            <button
+              type='button'
+              className='text-cb-yellow hover:text-cb-yellow/75 underline disabled:pointer-events-none disabled:opacity-50'
+              disabled={isReloading || isResolvingNavigation}
+              onClick={() => {
+                void reloadFromServer()
+              }}
+            >
+              reload from server
+            </button>
+          </div>
+        )}
+        {remoteUpdate && !hasSaveProblem && !isMissing && (
+          <div
+            role='status'
+            className='border-cb-orange mx-2 space-y-2 rounded-lg border p-3 text-sm'
+          >
+            <p>this quest was updated in another tab.</p>
+            <button
+              type='button'
+              className='text-cb-yellow hover:text-cb-yellow/75 underline disabled:pointer-events-none disabled:opacity-50'
+              disabled={isReloading || isResolvingNavigation}
+              onClick={() => {
+                void reloadFromServer()
+              }}
+            >
+              reload latest
+            </button>
           </div>
         )}
         {isMissing && (
@@ -298,7 +414,7 @@ function QuestNoteEditor({
             <QuestList
               items={items}
               readOnly={!canEdit}
-              disabled={isError}
+              disabled={hasSaveProblem}
               onToggle={toggle}
             />
           ))}
@@ -308,31 +424,42 @@ function QuestNoteEditor({
         isOpen={blockerOpen}
         setIsOpen={setBlockedOpen}
         title={
-          isError
-            ? 'could not save quest changes'
-            : isSaving
-              ? 'still saving quest changes'
-              : 'unsaved quest changes'
+          isConflict
+            ? 'quest changed elsewhere'
+            : isError
+              ? 'could not save quest changes'
+              : isSaving
+                ? 'still saving quest changes'
+                : 'unsaved quest changes'
         }
       >
         <p className='text-sm'>
-          {isError
-            ? 'your latest quest changes have not been saved.'
-            : isSaving
-              ? 'saving is taking longer than expected.'
-              : 'your quest changes are still pending.'}
+          {isConflict
+            ? 'this quest changed in another tab or device. reload the latest version before leaving.'
+            : isError
+              ? 'your latest quest changes have not been saved.'
+              : isSaving
+                ? 'saving is taking longer than expected.'
+                : 'your quest changes are still pending.'}
         </p>
+        {reloadError && (
+          <p role='alert' className='text-cb-orange text-sm'>
+            {reloadError}
+          </p>
+        )}
         <div className='flex flex-col gap-3'>
-          <button
-            type='button'
-            className='bg-cb-yellow text-cobalt rounded px-3 py-2 font-bold'
-            disabled={isReloading || isResolvingNavigation}
-            onClick={() => {
-              void retryNavigation()
-            }}
-          >
-            {isError ? 'retry save and leave' : 'keep waiting and leave'}
-          </button>
+          {!isConflict && (
+            <button
+              type='button'
+              className='bg-cb-yellow text-cobalt rounded px-3 py-2 font-bold'
+              disabled={isReloading || isResolvingNavigation}
+              onClick={() => {
+                void retryNavigation()
+              }}
+            >
+              {isError ? 'retry save and leave' : 'keep waiting and leave'}
+            </button>
+          )}
           <button
             type='button'
             className='border-cb-yellow text-cb-yellow rounded border px-3 py-2 disabled:pointer-events-none disabled:opacity-50'
@@ -341,7 +468,9 @@ function QuestNoteEditor({
               void reloadNavigation()
             }}
           >
-            reload from server and leave
+            {isConflict
+              ? 'reload latest and leave'
+              : 'reload from server and leave'}
           </button>
           <button
             type='button'

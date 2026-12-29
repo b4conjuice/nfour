@@ -25,14 +25,20 @@ export function isQuestNote(text: string): boolean {
   return isListTitle(title)
 }
 
+const CHECKED_MARKERS = new Set(['x', 'X', '[x]', '[X]'])
+
 export function parseQuestLine(line: string): QuestLine {
-  const tabIndex = line.indexOf('\t')
+  const tabIndex = line.lastIndexOf('\t')
   if (tabIndex === -1) {
+    return { text: line, checked: false }
+  }
+  const marker = line.slice(tabIndex + 1)
+  if (!CHECKED_MARKERS.has(marker)) {
     return { text: line, checked: false }
   }
   return {
     text: line.slice(0, tabIndex),
-    checked: line[tabIndex + 1] === 'x',
+    checked: true,
   }
 }
 
@@ -47,7 +53,7 @@ export function parseQuestNote(text: string): ParsedQuestNote {
   const body = parts.slice(1).join('\n\n')
   const bodyLines = hasBody ? body.split('\n') : []
   const items = bodyLines.flatMap((line, lineIndex) =>
-    line === '' ? [] : [{ ...parseQuestLine(line), lineIndex }]
+    line.trim() === '' ? [] : [{ ...parseQuestLine(line), lineIndex }]
   )
   return { title, hasBody, bodyLines, items }
 }
@@ -67,7 +73,7 @@ export function setQuestItemChecked(
     return text
   }
   const line = bodyLines[lineIndex]
-  if (line === '') {
+  if (line.trim() === '') {
     return text
   }
   const parsed = parseQuestLine(line)

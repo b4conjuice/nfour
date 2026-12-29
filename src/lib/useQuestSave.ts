@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 
 import { parseQuestNote, setQuestItemChecked } from '@/lib/quests'
 
-export type QuestSaveStatus = 'idle' | 'saving' | 'error' | 'missing'
+export type QuestSaveStatus =
+  'idle' | 'saving' | 'error' | 'conflict' | 'missing'
 
 export type QuestSaveState = {
   status: QuestSaveStatus
@@ -13,7 +14,9 @@ export type QuestSaveQueueOptions = {
   initialText: string
   save: (text: string) => Promise<unknown>
   isNotFoundError?: (error: unknown) => boolean
+  isConflictError?: (error: unknown) => boolean
   onStateChange?: (state: QuestSaveState) => void
+  onConfirmed?: (result: unknown, text: string) => void
 }
 
 export type QuestSaveQueue = {
@@ -26,23 +29,30 @@ export type QuestSaveQueue = {
   cancel: () => void
 }
 
-export function isNotFoundError(error: unknown): boolean {
+function hasErrorCode(error: unknown, code: string): boolean {
   if (typeof error !== 'object' || error === null) return false
   const record = error as {
     data?: { code?: unknown }
     shape?: { data?: { code?: unknown } }
   }
-  return (
-    record.data?.code === 'NOT_FOUND' ||
-    record.shape?.data?.code === 'NOT_FOUND'
-  )
+  return record.data?.code === code || record.shape?.data?.code === code
+}
+
+export function isNotFoundError(error: unknown): boolean {
+  return hasErrorCode(error, 'NOT_FOUND')
+}
+
+export function isConflictError(error: unknown): boolean {
+  return hasErrorCode(error, 'CONFLICT')
 }
 
 export function createQuestSaveQueue({
   initialText,
   save,
   isNotFoundError: checkNotFound = isNotFoundError,
+  isConflictError: checkConflict = isConflictError,
   onStateChange,
+  onConfirmed,
 }: QuestSaveQueueOptions): QuestSaveQueue {
   let confirmedText = initialText
   let desiredText = initialText
@@ -72,15 +82,23 @@ export function createQuestSaveQueue({
       while (desiredText !== confirmedText) {
         if (currentGeneration !== generation) return false
         const snapshot = desiredText
+        let result: unknown
         try {
-          await save(snapshot)
+          result = await save(snapshot)
         } catch (error) {
           if (currentGeneration !== generation) return false
-          setStatus(checkNotFound(error) ? 'missing' : 'error')
+          setStatus(
+            checkNotFound(error)
+              ? 'missing'
+              : checkConflict(error)
+                ? 'conflict'
+                : 'error'
+          )
           return false
         }
         if (currentGeneration !== generation) return false
         confirmedText = snapshot
+        onConfirmed?.(result, snapshot)
         emit()
       }
       if (currentGeneration === generation) {
@@ -101,7 +119,7 @@ export function createQuestSaveQueue({
   }
 
   const start = (): Promise<boolean> => {
-    if (status === 'error' || status === 'missing') {
+    if (status === 'error' || status === 'conflict' || status === 'missing') {
       return Promise.resolve(false)
     }
     if (running) return running
@@ -115,7 +133,9 @@ export function createQuestSaveQueue({
   return {
     getState: () => ({ status, confirmedText, desiredText }),
     enqueue: text => {
-      if (status === 'error' || status === 'missing') return
+      if (status === 'error' || status === 'conflict' || status === 'missing') {
+        return
+      }
       desiredText = text
       void start()
     },
@@ -175,19 +195,23 @@ export function flushWithTimeout(
   })
 }
 
-export default function useQuestSave({
+export default function useQuestSave<TResult = unknown>({
   initialText,
   save,
   onIdle,
+  onConfirmed,
 }: {
   initialText: string
-  save: (text: string) => Promise<unknown>
+  save: (text: string) => Promise<TResult>
   onIdle?: () => void
+  onConfirmed?: (result: TResult, text: string) => void
 }) {
   const saveRef = useRef(save)
   saveRef.current = save
   const onIdleRef = useRef(onIdle)
   onIdleRef.current = onIdle
+  const onConfirmedRef = useRef(onConfirmed)
+  onConfirmedRef.current = onConfirmed
 
   const [text, setText] = useState(initialText)
   const [status, setStatus] = useState<QuestSaveStatus>('idle')
@@ -201,6 +225,9 @@ export default function useQuestSave({
     queueRef.current = createQuestSaveQueue({
       initialText,
       save: nextText => saveRef.current(nextText),
+      onConfirmed: (result, confirmedSnapshot) => {
+        onConfirmedRef.current?.(result as TResult, confirmedSnapshot)
+      },
       onStateChange: state => {
         if (statusRef.current === 'saving' && state.status === 'idle') {
           onIdleRef.current?.()
@@ -221,7 +248,13 @@ export default function useQuestSave({
   }, [queue])
 
   const toggle = (lineIndex: number) => {
-    if (statusRef.current === 'error' || statusRef.current === 'missing') return
+    if (
+      statusRef.current === 'error' ||
+      statusRef.current === 'conflict' ||
+      statusRef.current === 'missing'
+    ) {
+      return
+    }
     const current = textRef.current
     const item = parseQuestNote(current).items.find(
       candidate => candidate.lineIndex === lineIndex

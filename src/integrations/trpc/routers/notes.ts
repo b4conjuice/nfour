@@ -12,7 +12,7 @@ import {
   getNotes,
   getTags,
   updateNoteTags,
-  updateNoteText,
+  updateNoteTextVersioned,
 } from '@/db/notes'
 import { transformNoteFields, transformNoteText } from '@/lib/transforms/notes'
 import { NoteOptionsSchema } from '@/lib/types'
@@ -88,6 +88,7 @@ export const notesRouter = {
       z.object({
         id: z.number().int().positive(),
         text: z.string(),
+        expectedUpdatedAt: z.date().nullable(),
       })
     )
     .mutation(async ({ input }) => {
@@ -100,20 +101,28 @@ export const notesRouter = {
         })
       }
 
-      const note = await updateNoteText({
+      const result = await updateNoteTextVersioned({
         id: input.id,
         userId: user.userId,
         fields: transformNoteText(input.text),
+        expectedUpdatedAt: input.expectedUpdatedAt,
       })
 
-      if (!note) {
+      if (result.status === 'not_found') {
         throw new TRPCError({
           code: 'NOT_FOUND',
           message: 'note not found',
         })
       }
 
-      return note
+      if (result.status === 'conflict') {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'note changed since it was loaded',
+        })
+      }
+
+      return result.note
     }),
   saveNoteTags: publicProcedure
     .input(

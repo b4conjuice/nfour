@@ -100,6 +100,50 @@ export async function updateNoteText({
   return updated.at(0) ?? null
 }
 
+export type UpdateNoteTextResult =
+  | { status: 'updated'; note: Note }
+  | { status: 'not_found' }
+  | { status: 'conflict' }
+
+export async function updateNoteTextVersioned({
+  id,
+  userId,
+  fields,
+  expectedUpdatedAt,
+}: {
+  id: number
+  userId: string
+  fields: Pick<Note, 'text' | 'title' | 'body' | 'list' | 'markdown'>
+  expectedUpdatedAt: Date | null
+}): Promise<UpdateNoteTextResult> {
+  return await db.transaction(async tx => {
+    const existing = await tx
+      .select()
+      .from(notes)
+      .where(and(eq(notes.id, id), eq(notes.author, userId)))
+      .for('update')
+    const current = existing.at(0)
+    if (!current) return { status: 'not_found' }
+    const currentUpdatedAt = current.updatedAt?.getTime() ?? null
+    const expectedUpdatedAtMs = expectedUpdatedAt?.getTime() ?? null
+    if (currentUpdatedAt !== expectedUpdatedAtMs) {
+      return { status: 'conflict' }
+    }
+
+    const updated = await tx
+      .update(notes)
+      .set({
+        ...fields,
+        updatedAt: new Date(Math.max(Date.now(), (currentUpdatedAt ?? 0) + 1)),
+      })
+      .where(and(eq(notes.id, id), eq(notes.author, userId)))
+      .returning()
+    const note = updated.at(0)
+    if (!note) return { status: 'not_found' }
+    return { status: 'updated', note }
+  })
+}
+
 export async function updateNoteTags({
   id,
   userId,

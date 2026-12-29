@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createQuestSaveQueue,
   flushWithTimeout,
+  isConflictError,
   isNotFoundError,
 } from '@/lib/useQuestSave'
 import type { QuestSaveState } from '@/lib/useQuestSave'
@@ -26,6 +27,18 @@ describe('isNotFoundError', () => {
     )
     expect(isNotFoundError(new Error('boom'))).toBe(false)
     expect(isNotFoundError(null)).toBe(false)
+  })
+})
+
+describe('isConflictError', () => {
+  it('recognizes CONFLICT in data and shape.data', () => {
+    expect(isConflictError({ data: { code: 'CONFLICT' } })).toBe(true)
+    expect(isConflictError({ shape: { data: { code: 'CONFLICT' } } })).toBe(
+      true
+    )
+    expect(isConflictError({ data: { code: 'NOT_FOUND' } })).toBe(false)
+    expect(isConflictError(new Error('boom'))).toBe(false)
+    expect(isConflictError(null)).toBe(false)
   })
 })
 
@@ -123,6 +136,60 @@ describe('createQuestSaveQueue', () => {
       confirmedText: 'server',
       desiredText: 'server',
     })
+  })
+
+  it('pauses on a conflict until reconciled', async () => {
+    const save = vi.fn(async () => {
+      throw { data: { code: 'CONFLICT' } }
+    })
+    const queue = createQuestSaveQueue({ initialText: 'init', save })
+
+    queue.enqueue('a')
+    expect(await queue.flush()).toBe(false)
+    expect(queue.getState()).toEqual({
+      status: 'conflict',
+      confirmedText: 'init',
+      desiredText: 'a',
+    })
+
+    queue.enqueue('b')
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(await queue.retry()).toBe(false)
+    expect(queue.getState().status).toBe('conflict')
+
+    queue.reconcile('server')
+    expect(queue.getState()).toEqual({
+      status: 'idle',
+      confirmedText: 'server',
+      desiredText: 'server',
+    })
+  })
+
+  it('reports confirmed server results for current saves only', async () => {
+    const instant = vi.fn(async (text: string) => ({ text }))
+    const onConfirmed = vi.fn()
+    const queue = createQuestSaveQueue({
+      initialText: 'init',
+      save: instant,
+      onConfirmed,
+    })
+    queue.enqueue('a')
+    expect(await queue.flush()).toBe(true)
+    expect(onConfirmed).toHaveBeenCalledWith({ text: 'a' }, 'a')
+
+    const pending = deferred()
+    const lateConfirmed = vi.fn()
+    const lateQueue = createQuestSaveQueue({
+      initialText: 'init',
+      save: () => pending.promise,
+      onConfirmed: lateConfirmed,
+    })
+    lateQueue.enqueue('a')
+    lateQueue.reconcile('server')
+    pending.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(lateConfirmed).not.toHaveBeenCalled()
   })
 
   it('ignores a late save response after reconciling', async () => {

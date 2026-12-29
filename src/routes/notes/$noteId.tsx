@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useHotkey } from '@tanstack/react-hotkeys'
@@ -30,6 +30,8 @@ import { editNoteUrl, markdownNoteUrl } from '@/lib/constants'
 import useTextarea from '@/lib/useTextarea'
 import useBeforeUnload from '@/lib/useBeforeUnload'
 import { isQuestNote } from '@/lib/quests'
+import { createNoteSyncSourceId, publishNoteUpdate } from '@/lib/noteSync'
+import { isConflictError } from '@/lib/useQuestSave'
 import Textarea from '@/components/textarea'
 import { DEFAULT_TITLE } from '@/routes/__root'
 import { getNoteTitle } from '@/server/notes'
@@ -121,6 +123,7 @@ function RouteComponent() {
   const canEdit =
     isLoaded && isSignedIn && Boolean(user.id) && user.id === note?.author
   const [saveError, setSaveError] = useState<string | null>(null)
+  const syncSourceIdRef = useRef(createNoteSyncSourceId())
   const { mutateAsync: saveNoteText, isPending: isSavingNote } = useMutation(
     trpc.notes.saveNoteText.mutationOptions({
       onSuccess: async updatedNote => {
@@ -129,10 +132,22 @@ function RouteComponent() {
           trpc.notes.getById.queryKey({ id: Number(noteId) }),
           updatedNote
         )
+        if (updatedNote.updatedAt) {
+          publishNoteUpdate({
+            sourceId: syncSourceIdRef.current,
+            noteId: updatedNote.id,
+            text: updatedNote.text,
+            updatedAt: updatedNote.updatedAt,
+          })
+        }
         await queryClient.invalidateQueries(trpc.notes.getAll.pathFilter())
       },
-      onError: () => {
-        setSaveError('could not save this note. please try again.')
+      onError: error => {
+        setSaveError(
+          isConflictError(error)
+            ? 'this note changed in another tab or device. reload to get the latest version before saving.'
+            : 'could not save this note. please try again.'
+        )
       },
     })
   )
@@ -226,6 +241,7 @@ function RouteComponent() {
       await saveNoteText({
         id: note.id,
         text,
+        expectedUpdatedAt: note.updatedAt,
       })
     } catch {
       // error is surfaced via the mutation's onError handler
