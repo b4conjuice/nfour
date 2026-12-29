@@ -37,17 +37,40 @@ describe('quest parsing', () => {
     ])
   })
 
-  it('checks a line only when the first character after the first tab is lowercase x', () => {
+  it('parses checked markers from the last tab and preserves tabs in item text', () => {
     expect(parseQuestLine('a\tx')).toEqual({ text: 'a', checked: true })
+    expect(parseQuestLine('a\tX')).toEqual({ text: 'a', checked: true })
+    expect(parseQuestLine('a\t[x]')).toEqual({ text: 'a', checked: true })
+    expect(parseQuestLine('a\t[X]')).toEqual({ text: 'a', checked: true })
     expect(parseQuestLine('a\txextra')).toEqual({
-      text: 'a',
+      text: 'a\txextra',
+      checked: false,
+    })
+    expect(parseQuestLine('a\t')).toEqual({ text: 'a\t', checked: false })
+    expect(parseQuestLine('a\tfoo')).toEqual({
+      text: 'a\tfoo',
+      checked: false,
+    })
+    expect(parseQuestLine('a')).toEqual({ text: 'a', checked: false })
+    expect(parseQuestLine('a\tb')).toEqual({
+      text: 'a\tb',
+      checked: false,
+    })
+    expect(parseQuestLine('a\tb\tx')).toEqual({
+      text: 'a\tb',
       checked: true,
     })
-    expect(parseQuestLine('a\tX')).toEqual({ text: 'a', checked: false })
-    expect(parseQuestLine('a\t')).toEqual({ text: 'a', checked: false })
-    expect(parseQuestLine('a\tfoo')).toEqual({ text: 'a', checked: false })
-    expect(parseQuestLine('a')).toEqual({ text: 'a', checked: false })
-    expect(parseQuestLine('a\tb\tx')).toEqual({ text: 'a', checked: false })
+  })
+
+  it('ignores whitespace-only body lines as quests while preserving them in bodyLines', () => {
+    const parsed = parseQuestNote('= quests\n\n  \n\t\nreal')
+    expect(parsed.bodyLines).toEqual(['  ', '\t', 'real'])
+    expect(parsed.items).toEqual([
+      { text: 'real', checked: false, lineIndex: 2 },
+    ])
+
+    const text = '= quests\n\n  \nreal'
+    expect(setQuestItemChecked(text, 0, true)).toBe(text)
   })
 
   it('formats lines canonically', () => {
@@ -66,19 +89,30 @@ describe('setQuestItemChecked', () => {
     )
   })
 
-  it('updates the checked line to canonical form/unchecks in place', () => {
+  it('updates the checked line in place and preserves tabs in item text', () => {
     expect(setQuestItemChecked('= quests\n\na\tfoo', 0, true)).toBe(
+      '= quests\n\na\tfoo\tx'
+    )
+    expect(setQuestItemChecked('= quests\n\na\tfoo\tx', 0, false)).toBe(
+      '= quests\n\na\tfoo'
+    )
+    expect(setQuestItemChecked('= quests\n\na\t[x]', 0, true)).toBe(
       '= quests\n\na\tx'
+    )
+    expect(setQuestItemChecked('= quests\n\na\t[x]', 0, false)).toBe(
+      '= quests\n\na'
     )
     expect(setQuestItemChecked('= quests\n\na\tx', 0, false)).toBe(
       '= quests\n\na'
     )
-    expect(parseQuestNote('= quests\n\na\tx').items).toEqual([
-      { text: 'a', checked: true, lineIndex: 0 },
+
+    const text = '= quests\n\na\tb'
+    const checked = setQuestItemChecked(text, 0, true)
+    expect(checked).toBe('= quests\n\na\tb\tx')
+    expect(parseQuestNote(checked).items).toEqual([
+      { text: 'a\tb', checked: true, lineIndex: 0 },
     ])
-    expect(parseQuestNote('= quests\n\na').items).toEqual([
-      { text: 'a', checked: false, lineIndex: 0 },
-    ])
+    expect(setQuestItemChecked(checked, 0, false)).toBe(text)
   })
 
   it('leaves the text unchanged when the target is invalid, blank, or not part of a list note', () => {

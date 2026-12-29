@@ -8,14 +8,15 @@
  * `= quests\n\n\tx\nb` // toggle quest 1 (checked empty text) -> `= quests\n\n\nb`
  *
  * Mechanism: a quest note is `= title\n\n` followed by raw body lines. Items
- * are the non-empty lines; blank lines stay in place. Toggling formats only
- * the target line as `<text>\tx` (checked) or `<text>` (unchecked), so
- * unchecking an empty-text `\tx` line leaves a blank line behind. The model
- * keeps the raw line array, updates the item's line, and predicts the
- * rendered checkboxes. The driver renders `QuestList`, clicks the chosen
- * checkbox, updates the note text through `setQuestItemChecked`, and
- * rerenders. The check compares the text and checkbox states at each
- * checkpoint.
+ * are the non-blank lines; whitespace-only lines stay in place. Checked
+ * items end with a tab followed by `x`, `X`, `[x]`, or `[X]`; tabs earlier in
+ * the line are part of the item text. Toggling formats only the target line as
+ * `<text>\tx` (checked) or `<text>` (unchecked), so unchecking an empty-text
+ * `\tx` line leaves a blank line behind. The model keeps the raw line array,
+ * updates the item's line, and predicts the rendered checkboxes. The driver
+ * renders `QuestList`, clicks the chosen checkbox, updates the note text
+ * through `setQuestItemChecked`, and rerenders. The check compares the text
+ * and checkbox states at each checkpoint.
  *
  * Limits: adding, removing, and reordering lines; CRLF; and direct edits to
  * the note page are out of scope. The check observes text and checkbox states,
@@ -64,7 +65,20 @@ const isObserved = (value: unknown): value is Observed => {
 
 const historyArbitrary: fc.Arbitrary<History> = fc.record({
   lines: fc.array(
-    fc.constantFrom('a', 'b', 'c\tx', 'd\tfoo', 'a\tx', '\tx', '', ' '),
+    fc.constantFrom(
+      'a',
+      'b',
+      'c\tx',
+      'd\tfoo',
+      'a\tx',
+      'a\tX',
+      'a\t[x]',
+      'a\tb',
+      'a\tb\tx',
+      '\tx',
+      '',
+      ' '
+    ),
     { maxLength: 6 }
   ),
   hasBody: fc.boolean(),
@@ -106,10 +120,12 @@ const model = (plan: History, _trace: ReadonlyArray<Observation>): Expected => {
   const currentItems = () => {
     if (!plan.hasBody) return []
     return lines.flatMap((line, lineIndex) => {
-      if (line === '') return []
-      const tabIndex = line.indexOf('\t')
-      const text = tabIndex === -1 ? line : line.slice(0, tabIndex)
-      const checked = tabIndex !== -1 && line[tabIndex + 1] === 'x'
+      if (line.trim() === '') return []
+      const tabIndex = line.lastIndexOf('\t')
+      const marker = tabIndex === -1 ? null : line.slice(tabIndex + 1)
+      const checked =
+        marker === 'x' || marker === 'X' || marker === '[x]' || marker === '[X]'
+      const text = checked ? line.slice(0, tabIndex) : line
       return [{ text, checked, lineIndex }]
     })
   }
