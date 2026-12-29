@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as NotesNoteIdRouteImport } from './routes/notes/$noteId'
 import { Route as NotesNewRouteImport } from './routes/notes/new'
+import { Route as QuestsNoteIdRouteImport } from './routes/quests/$noteId'
 import { Route as ApiTrpcSplatRouteImport } from './routes/api.trpc.$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +30,11 @@ const NotesNewRoute = NotesNewRouteImport.update({
   path: '/notes/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QuestsNoteIdRoute = QuestsNoteIdRouteImport.update({
+  id: '/quests/$noteId',
+  path: '/quests/$noteId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTrpcSplatRoute = ApiTrpcSplatRouteImport.update({
   id: '/api/trpc/$',
   path: '/api/trpc/$',
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/notes/$noteId': typeof NotesNoteIdRoute
   '/notes/new': typeof NotesNewRoute
+  '/quests/$noteId': typeof QuestsNoteIdRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/notes/$noteId': typeof NotesNoteIdRoute
   '/notes/new': typeof NotesNewRoute
+  '/quests/$noteId': typeof QuestsNoteIdRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,29 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/notes/$noteId': typeof NotesNoteIdRoute
   '/notes/new': typeof NotesNewRoute
+  '/quests/$noteId': typeof QuestsNoteIdRoute
   '/api/trpc/$': typeof ApiTrpcSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/notes/$noteId' | '/notes/new' | '/api/trpc/$'
+  fullPaths:
+    '/' | '/notes/$noteId' | '/notes/new' | '/quests/$noteId' | '/api/trpc/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/notes/$noteId' | '/notes/new' | '/api/trpc/$'
-  id: '__root__' | '/' | '/notes/$noteId' | '/notes/new' | '/api/trpc/$'
+  to: '/' | '/notes/$noteId' | '/notes/new' | '/quests/$noteId' | '/api/trpc/$'
+  id:
+    | '__root__'
+    | '/'
+    | '/notes/$noteId'
+    | '/notes/new'
+    | '/quests/$noteId'
+    | '/api/trpc/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   NotesNoteIdRoute: typeof NotesNoteIdRoute
   NotesNewRoute: typeof NotesNewRoute
+  QuestsNoteIdRoute: typeof QuestsNoteIdRoute
   ApiTrpcSplatRoute: typeof ApiTrpcSplatRoute
 }
 
@@ -92,6 +109,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/quests/$noteId': {
+      id: '/quests/$noteId'
+      path: '/quests/$noteId'
+      fullPath: '/quests/$noteId'
+      preLoaderRoute: typeof QuestsNoteIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/trpc/$': {
       id: '/api/trpc/$'
       path: '/api/trpc/$'
@@ -106,6 +130,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   NotesNoteIdRoute: NotesNoteIdRoute,
   NotesNewRoute: NotesNewRoute,
+  QuestsNoteIdRoute: QuestsNoteIdRoute,
   ApiTrpcSplatRoute: ApiTrpcSplatRoute,
 }
 export const routeTree = rootRouteImport

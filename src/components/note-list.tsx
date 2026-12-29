@@ -28,9 +28,13 @@ export default function NoteList({
 
   const trpc = useTRPC()
   const queryClient = useQueryClient()
-  const { mutateAsync: saveNote } = useMutation(
-    trpc.notes.saveNote.mutationOptions({
-      onSuccess: async () => {
+  const { mutateAsync: saveNoteTags } = useMutation(
+    trpc.notes.saveNoteTags.mutationOptions({
+      onSuccess: async updatedNote => {
+        queryClient.setQueryData(
+          trpc.notes.getById.queryKey({ id: updatedNote.id }),
+          updatedNote
+        )
         await Promise.all([
           queryClient.invalidateQueries(trpc.notes.getAll.pathFilter()),
           queryClient.invalidateQueries(trpc.notes.getTags.pathFilter()),
@@ -153,12 +157,9 @@ export default function NoteList({
             note={selectedNote}
             allTags={allTags}
             onSave={async tags => {
-              await saveNote({
+              await saveNoteTags({
                 id: selectedNote.id,
-                noteOptions: {
-                  text: selectedNote.text,
-                  tags,
-                },
+                tags,
               })
             }}
           />

@@ -5,8 +5,16 @@ import type { TRPCRouterRecord } from '@trpc/server'
 
 import { publicProcedure } from '../init'
 
-import { deleteNote, getNote, getNotes, getTags, saveNote } from '@/db/notes'
-import { transformNoteFields } from '@/lib/transforms/notes'
+import {
+  createNote,
+  deleteNote,
+  getNote,
+  getNotes,
+  getTags,
+  updateNoteTags,
+  updateNoteText,
+} from '@/db/notes'
+import { transformNoteFields, transformNoteText } from '@/lib/transforms/notes'
 import { NoteOptionsSchema } from '@/lib/types'
 
 export const notesRouter = {
@@ -54,16 +62,9 @@ export const notesRouter = {
         })
       }
     }),
-  saveNote: publicProcedure
-    .input(
-      z.object({
-        id: z.number().optional(),
-        noteOptions: NoteOptionsSchema,
-      })
-    )
+  createNote: publicProcedure
+    .input(z.object({ noteOptions: NoteOptionsSchema }))
     .mutation(async ({ input }) => {
-      const { noteOptions, id } = input
-
       const user = await auth()
 
       if (!user.userId) {
@@ -74,13 +75,76 @@ export const notesRouter = {
       }
 
       const note = {
-        ...transformNoteFields(noteOptions),
+        ...transformNoteFields(input.noteOptions),
         author: user.userId,
-        ...(id ? { id } : {}),
       }
 
-      const { id: noteId } = await saveNote(note)
+      const { id: noteId } = await createNote(note)
 
       return noteId
+    }),
+  saveNoteText: publicProcedure
+    .input(
+      z.object({
+        id: z.number().int().positive(),
+        text: z.string(),
+      })
+    )
+    .mutation(async ({ input }) => {
+      const user = await auth()
+
+      if (!user.userId) {
+        throw new TRPCError({
+          code: 'UNAUTHORIZED',
+          message: 'unauthorized - you must be signed in',
+        })
+      }
+
+      const note = await updateNoteText({
+        id: input.id,
+        userId: user.userId,
+        fields: transformNoteText(input.text),
+      })
+
+      if (!note) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'note not found',
+        })
+      }
+
+      return note
+    }),
+  saveNoteTags: publicProcedure
+    .input(
+      z.object({
+        id: z.number().int().positive(),
+        tags: z.array(z.string()),
+      })
+    )
+    .mutation(async ({ input }) => {
+      const user = await auth()
+
+      if (!user.userId) {
+        throw new TRPCError({
+          code: 'UNAUTHORIZED',
+          message: 'unauthorized - you must be signed in',
+        })
+      }
+
+      const note = await updateNoteTags({
+        id: input.id,
+        userId: user.userId,
+        tags: input.tags,
+      })
+
+      if (!note) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: 'note not found',
+        })
+      }
+
+      return note
     }),
 } satisfies TRPCRouterRecord
