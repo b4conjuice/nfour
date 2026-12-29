@@ -55,7 +55,7 @@ export async function getTags() {
 
 export async function getNote(id: number) {
   const note = await db.query.notes.findFirst({
-    where: (model, { eq }) => and(eq(model.id, id)),
+    where: model => eq(model.id, id),
   })
 
   return note ?? null
@@ -74,18 +74,45 @@ export async function deleteNote(id: number) {
   return deleted.length > 0
 }
 
-export async function saveNote(note: Note | NewNote) {
-  const newNotes = await db
-    .insert(notes)
-    .values(note)
-    .onConflictDoUpdate({
-      target: notes.id,
-      set: note,
-    })
-    .returning()
-  if (newNotes.length < 0) {
+export async function createNote(note: NewNote) {
+  const newNotes = await db.insert(notes).values(note).returning()
+  const newNote = newNotes.at(0)
+  if (!newNote) {
     throw new Error('something went wrong')
   }
-  const newNote = newNotes[0]
   return newNote
+}
+
+export async function updateNoteText({
+  id,
+  userId,
+  fields,
+}: {
+  id: number
+  userId: string
+  fields: Pick<Note, 'text' | 'title' | 'body' | 'list' | 'markdown'>
+}) {
+  const updated = await db
+    .update(notes)
+    .set(fields)
+    .where(and(eq(notes.id, id), eq(notes.author, userId)))
+    .returning()
+  return updated.at(0) ?? null
+}
+
+export async function updateNoteTags({
+  id,
+  userId,
+  tags,
+}: {
+  id: number
+  userId: string
+  tags: string[]
+}) {
+  const updated = await db
+    .update(notes)
+    .set({ tags })
+    .where(and(eq(notes.id, id), eq(notes.author, userId)))
+    .returning()
+  return updated.at(0) ?? null
 }

@@ -46,15 +46,15 @@ function RouteComponent() {
   }
   const isListView = tab === 'list'
   const trpc = useTRPC()
-  const { mutateAsync: saveNote, isPending: isSavingNote } = useMutation(
-    trpc.notes.saveNote.mutationOptions()
+  const { mutateAsync: createNote, isPending: isSavingNote } = useMutation(
+    trpc.notes.createNote.mutationOptions()
   )
   const [text, setText] = useLocalStorage('nfour-new-note-text', initialText)
   const hasChanges = text !== initialText
   const canSave = !(!hasChanges || text === '')
   const save = async () => {
     if (!canSave || isSavingNote) return
-    const noteId = await saveNote({
+    const noteId = await createNote({
       noteOptions: {
         text,
         tags: [],

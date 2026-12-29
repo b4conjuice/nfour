@@ -8,6 +8,7 @@ import {
   ArrowTopRightOnSquareIcon,
   Bars2Icon,
   CheckIcon,
+  ClipboardDocumentCheckIcon,
   DocumentDuplicateIcon,
   DocumentTextIcon,
   ListBulletIcon,
@@ -28,6 +29,7 @@ import NavigateCommandPalette from '@/components/navigate-command-palette'
 import { editNoteUrl, markdownNoteUrl } from '@/lib/constants'
 import useTextarea from '@/lib/useTextarea'
 import useBeforeUnload from '@/lib/useBeforeUnload'
+import { isQuestNote } from '@/lib/quests'
 import Textarea from '@/components/textarea'
 import { DEFAULT_TITLE } from '@/routes/__root'
 import { getNoteTitle } from '@/server/notes'
@@ -106,7 +108,7 @@ function RouteComponent() {
   const { noteId } = Route.useParams()
   const trpc = useTRPC()
   const clerk = useClerk()
-  const { isLoaded, isSignedIn } = useUser()
+  const { isLoaded, isSignedIn, user } = useUser()
   const {
     data: note,
     isPending: isNotePending,
@@ -116,16 +118,39 @@ function RouteComponent() {
       id: Number(noteId),
     })
   )
-  const { mutateAsync: saveNote, isPending: isSavingNote } = useMutation(
-    trpc.notes.saveNote.mutationOptions({
-      onSuccess: async () => {
+  const canEdit =
+    isLoaded && isSignedIn && Boolean(user.id) && user.id === note?.author
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const { mutateAsync: saveNoteText, isPending: isSavingNote } = useMutation(
+    trpc.notes.saveNoteText.mutationOptions({
+      onSuccess: async updatedNote => {
+        setSaveError(null)
+        queryClient.setQueryData(
+          trpc.notes.getById.queryKey({ id: Number(noteId) }),
+          updatedNote
+        )
+        await queryClient.invalidateQueries(trpc.notes.getAll.pathFilter())
+      },
+      onError: () => {
+        setSaveError('could not save this note. please try again.')
+      },
+    })
+  )
+  const { mutateAsync: saveNoteTags } = useMutation(
+    trpc.notes.saveNoteTags.mutationOptions({
+      onSuccess: async updatedNote => {
+        setSaveError(null)
+        queryClient.setQueryData(
+          trpc.notes.getById.queryKey({ id: Number(noteId) }),
+          updatedNote
+        )
         await Promise.all([
-          queryClient.invalidateQueries(
-            trpc.notes.getById.queryFilter({ id: Number(noteId) })
-          ),
           queryClient.invalidateQueries(trpc.notes.getAll.pathFilter()),
           queryClient.invalidateQueries(trpc.notes.getTags.pathFilter()),
         ])
+      },
+      onError: () => {
+        setSaveError('could not save tags. please try again.')
       },
     })
   )
@@ -178,7 +203,7 @@ function RouteComponent() {
   const [hasTextareaScroll, setHasTextareaScroll] = useState(false)
   useEffect(() => {
     const el = textarea.textAreaRef.current
-    if (!el || isSignedIn) {
+    if (!el || canEdit) {
       setHasTextareaScroll(false)
       return
     }
@@ -191,19 +216,20 @@ function RouteComponent() {
     const observer = new ResizeObserver(update)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [textarea.textAreaRef, isSignedIn, text, isDefaultView, isNotePending])
+  }, [textarea.textAreaRef, canEdit, text, isDefaultView, isNotePending])
   const hasChanges = text !== (note?.text ?? '')
   useBeforeUnload(hasChanges)
-  const canSave = !(!hasChanges || text === '')
+  const canSave = canEdit && Boolean(note) && hasChanges && text !== ''
   const save = async () => {
     if (!note || !canSave || isSavingNote) return
-    await saveNote({
-      noteOptions: {
+    try {
+      await saveNoteText({
+        id: note.id,
         text,
-        tags: note.tags,
-      },
-      id: note.id,
-    })
+      })
+    } catch {
+      // error is surfaced via the mutation's onError handler
+    }
   }
   useHotkey('Mod+S', save, {
     preventDefault: true,
@@ -280,37 +306,72 @@ function RouteComponent() {
         </main>
       ) : isListView ? (
         <>
-          <TopNav title={title} />
-          <main className='flex grow flex-col'>
-            <List
-              items={bodyItems}
-              setItems={newItems => {
-                const newBody = newItems.join('\n')
-                textarea.setText(
-                  newBody === '' ? title : `${title}\n\n${newBody}`
-                )
-              }}
-            />
+          {isSignedIn && <TopNav title={title} />}
+          <main className='flex grow flex-col gap-2'>
+            {!canEdit && isLoaded && (
+              <p className='px-4 text-sm'>
+                {isSignedIn
+                  ? 'read-only — only the note owner can edit this note.'
+                  : 'sign in as the note owner to edit this note.'}
+              </p>
+            )}
+            {canEdit ? (
+              <List
+                items={bodyItems}
+                setItems={newItems => {
+                  const newBody = newItems.join('\n')
+                  textarea.setText(
+                    newBody === '' ? title : `${title}\n\n${newBody}`
+                  )
+                }}
+              />
+            ) : (
+              <ul className='grow space-y-3 px-2'>
+                {bodyItems.map((item, index) => (
+                  <li
+                    key={index}
+                    className='border-cobalt bg-cobalt rounded-lg border p-3'
+                  >
+                    {index + 1}. {item}
+                  </li>
+                ))}
+              </ul>
+            )}
           </main>
         </>
       ) : isToolsView ? (
         <>
           <TopNav title={title} />
           <main className='flex grow flex-col gap-2 p-2'>
-            <EditTags
-              note={note}
-              allTags={allTags}
-              onSave={async tags => {
-                await saveNote({
-                  id: note.id,
-                  noteOptions: {
-                    text: note.text,
-                    tags,
-                  },
-                })
-              }}
-            />
-            <Show when='signed-in'>
+            {canEdit ? (
+              <EditTags
+                note={note}
+                allTags={allTags}
+                onSave={async tags => {
+                  try {
+                    await saveNoteTags({
+                      id: note.id,
+                      tags,
+                    })
+                  } catch {
+                    // error is surfaced via the mutation's onError handler
+                  }
+                }}
+              />
+            ) : (
+              <div className='space-y-2'>
+                <p>{note.title}</p>
+                <p>{note.tags.join(' ')}</p>
+                {isLoaded && (
+                  <p className='text-sm'>
+                    {isSignedIn
+                      ? 'read-only — only the note owner can edit this note.'
+                      : 'sign in as the note owner to edit this note.'}
+                  </p>
+                )}
+              </div>
+            )}
+            {canEdit && (
               <button
                 type='button'
                 title='delete note'
@@ -319,12 +380,19 @@ function RouteComponent() {
               >
                 <TrashIcon className='h-6 w-6 text-red-600' />
               </button>
-            </Show>
+            )}
           </main>
         </>
       ) : (
         <main className='relative flex grow flex-col'>
-          <Show when='signed-out'>
+          {!canEdit && isLoaded && (
+            <p className='px-4 pb-2 text-sm'>
+              {isSignedIn
+                ? 'read-only — only the note owner can edit this note.'
+                : 'sign in as the note owner to edit this note.'}
+            </p>
+          )}
+          {!canEdit && (
             <button
               type='button'
               title='copy note content'
@@ -344,13 +412,13 @@ function RouteComponent() {
                 </>
               )}
             </button>
-          </Show>
+          )}
           <Textarea
             {...textarea}
             hasChanges={hasChanges}
             textareaProps={{
-              readOnly: !isSignedIn,
-              onClick: isSignedIn
+              readOnly: !canEdit,
+              onClick: canEdit
                 ? undefined
                 : () => {
                     void copyNoteContent()
@@ -362,6 +430,11 @@ function RouteComponent() {
       {/* <div className='flex grow flex-col p-4'>
         <pre className='whitespace-pre-wrap'>{note?.text}</pre>
       </div> */}
+      {saveError && (
+        <p role='alert' className='text-cb-orange px-4 pb-2 text-sm'>
+          {saveError}
+        </p>
+      )}
       <Show when='signed-in'>
         <footer className='bg-cb-dusty-blue sticky bottom-0 flex items-center justify-between px-2 pt-2 pb-6'>
           <div className='flex space-x-6'>
@@ -441,19 +514,45 @@ function RouteComponent() {
             >
               <PencilSquareIcon className='h-6 w-6' />
             </button>
-            <Show when='signed-in'>
+            {note && isQuestNote(text) && (
+              <>
+                {hasChanges ? (
+                  <button
+                    className='text-cb-yellow disabled:text-cb-light-blue disabled:pointer-events-none'
+                    type='button'
+                    title='save or discard changes first'
+                    aria-label='open quests (save or discard changes first)'
+                    disabled
+                  >
+                    <ClipboardDocumentCheckIcon className='h-6 w-6' />
+                  </button>
+                ) : (
+                  <Link
+                    className='text-cb-yellow hover:text-cb-yellow/75'
+                    aria-label='open quests'
+                    to='/quests/$noteId'
+                    params={{ noteId: String(note.id) }}
+                  >
+                    <ClipboardDocumentCheckIcon className='h-6 w-6' />
+                  </Link>
+                )}
+              </>
+            )}
+            {canEdit && (
               <button
                 className={classNames(
                   'hover:text-cb-yellow/75 disabled:pointer-events-none disabled:opacity-25',
                   canSave ? 'text-cb-orange' : 'text-cb-yellow'
                 )}
                 type='button'
+                title='save note'
+                aria-label='save note'
                 onClick={save}
-                disabled={!note || !canSave || isSavingNote}
+                disabled={!canSave || isSavingNote}
               >
                 <ArrowDownOnSquareIcon className='h-6 w-6' />
               </button>
-            </Show>
+            )}
           </div>
         </footer>
       </Show>
@@ -531,7 +630,21 @@ function RouteComponent() {
               setTab(tabOption)
             },
           })),
-          ...(isSignedIn
+          ...(note && isQuestNote(text) && !hasChanges
+            ? [
+                {
+                  id: 'open-quests',
+                  title: 'open quests',
+                  action: () => {
+                    navigate({
+                      to: '/quests/$noteId',
+                      params: { noteId: String(note.id) },
+                    })
+                  },
+                },
+              ]
+            : []),
+          ...(canEdit
             ? [
                 {
                   id: 'delete-note',
@@ -541,7 +654,7 @@ function RouteComponent() {
                   },
                 },
               ]
-            : isLoaded
+            : isLoaded && !isSignedIn
               ? [
                   {
                     id: 'login',
